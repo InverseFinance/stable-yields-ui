@@ -1,4 +1,4 @@
-import { LeverageData, LpCoin, StakingData } from '@/app/types';
+import { CollateralToken, LeverageData, LpCoin, StakingData } from '@/app/types';
 import { getCollateralRates, isWorthLeveraging, MIN_MARKET_ASSETS_USD } from '@/lib/leverage';
 import { getEthenaMultiplier } from '@/lib/ethena-points';
 import { fetchJson, getMainListCoins, toLpCoins } from '@/lib/lps';
@@ -43,10 +43,10 @@ const getMarketCoins = (name: string, coinsBySymbol: Map<string, LpCoin>) =>
     return coin ? [coin] : [];
   });
 
-// FiRM markets borrowing DOLA at a fixed rate, against a stablecoin of the main list or an LP holding one
-export async function fetchFirmMarkets(rates: StakingData[]): Promise<LeverageData[]> {
+// FiRM markets borrowing DOLA at a fixed rate, against a stablecoin of the main list, an LP holding one or a PT on one
+export async function fetchFirmMarkets(rates: StakingData[], pts: CollateralToken[] = []): Promise<LeverageData[]> {
   try {
-    const collateralRates = getCollateralRates(rates);
+    const collateralRates = getCollateralRates([...rates, ...pts]);
     const mainListCoins = getMainListCoins(rates);
     const [dolaCoin, ...otherCoins] = toLpCoins(EXTRA_COINS, mainListCoins);
     const mainListSymbols = new Set(rates.map(rate => rate.symbol.toLowerCase()));
@@ -61,11 +61,13 @@ export async function fetchFirmMarkets(rates: StakingData[]): Promise<LeverageDa
     const { markets, fixedBorrowApy } = await fetchJson<{ markets: FirmApiMarket[]; fixedBorrowApy: number }>(FIRM_MARKETS_API);
 
     return (markets || []).flatMap(market => {
-      // Pendle collaterals mature, they aren't a position to hold for the collateral yield
       // a market can be worth listing with nothing left to borrow, its size is what it lent out
-      if (market.borrowPaused || market.isPendle || market.totalDebt < MIN_MARKET_ASSETS_USD) return [];
+      if (market.borrowPaused || market.totalDebt < MIN_MARKET_ASSETS_USD) return [];
 
       const stable = collateralRates.get(market.collateral?.toLowerCase());
+      // Pendle collaterals mature, only the PTs with time left before they do are listed,
+      // the others aren't LPs though their names hold the symbol of a stablecoin of the main list
+      if (market.isPendle && !stable) return [];
       const isListedLp = !stable && market.name.split('-').some(part => mainListSymbols.has(part.toLowerCase()));
       if (!stable && !isListedLp) return [];
 
@@ -87,6 +89,7 @@ export async function fetchFirmMarkets(rates: StakingData[]): Promise<LeverageDa
         maxLeverage: market.maxLeverage || 1,
         maxLtv: (market.collateralFactor || 0) * 100,
         collateralApy,
+        collateralMaturity: stable?.maturity,
         pointsMultiplier: getEthenaMultiplier('FiRM', collateral.coins.map(coin => coin.symbol)),
         borrowApy: fixedBorrowApy || 0,
         // FiRM computes it for the leverage its escrows allow

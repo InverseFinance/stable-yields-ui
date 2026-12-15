@@ -6,6 +6,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+// how the tables name a project of the main list
+export const getProjectLabel = (project: string) =>
+  project.replace('FiRM', 'Inverse').replace(/fx-protocol/ig, 'f(x) Protocol');
+
+// e.g. Feb 25, 2027, the same when rendered on the server and in the browser
+export const formatDate = (timestamp: number) =>
+  new Date(timestamp).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 type GTagEvent = {
   action: string;
   params?: {

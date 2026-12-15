@@ -350,7 +350,9 @@ function renderLeverageCell(market: LeverageData, key: string, imageMap: Record<
         imageMap={imageMap}
         pills={(
           <>
-            <ScreenshotPill tone="border-success/30 bg-success/10">{formatLeveragePercent(market.collateralApy)} APY</ScreenshotPill>
+            <ScreenshotPill tone="border-success/30 bg-success/10">
+              {formatLeveragePercent(market.collateralApy)}{market.collateralMaturity ? ' fixed' : ''} APY
+            </ScreenshotPill>
             {!!market.pointsMultiplier && <ScreenshotPointsPill multiplier={market.pointsMultiplier} imageMap={imageMap} />}
           </>
         )}

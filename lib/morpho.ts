@@ -1,5 +1,6 @@
-import { LeverageData, StakingData } from '@/app/types';
-import { getCollateralRates, getMaxLeverage, getNetApy, isWorthLeveraging, MIN_MARKET_ASSETS_USD } from '@/lib/leverage';
+import { unstable_cache } from 'next/cache';
+import { CollateralToken, LeverageData, StakingData } from '@/app/types';
+import { getCollateralRates, getMaxLeverage, getNetApy, isWorthLeveraging, MIN_LEVERAGE, MIN_MARKET_ASSETS_USD } from '@/lib/leverage';
 import { getEthenaMultiplier } from '@/lib/ethena-points';
 import { fetchJson, getMainListCoins, toLpCoins } from '@/lib/lps';
 
@@ -14,9 +15,13 @@ const DEBT_TOKENS = new Map([
   ['0xdac17f958d2ee523a2206206994597c13d831ec7', { symbol: 'USDT', decimals: 6 }],
   ['0x6c3ea9036406852006290770bedfcaba0e23a0e8', { symbol: 'PYUSD', decimals: 6 }],
   ['0xdc035d45d973e3ec169d2276ddab16f1e407384f', { symbol: 'USDS', decimals: 18 }],
+  ['0x8292bb45bf1ee4d140127049757c2e0ff06317ed', { symbol: 'RLUSD', decimals: 18 }],
+  ['0xe343167631d89b6ffc58b88d6b7fb0228795491d', { symbol: 'USDG', decimals: 6 }],
 ]);
 // our filters fit the market list in one page, a cursor is still followed this far
 const MAX_LIST_PAGES = 10;
+// Morpho's API blocks a server sending too many requests, its answers are shared by the pages for that long
+const REVALIDATE_SECS = 300;
 const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
 // AdaptiveCurveIRM: the rate at target utilization is set by the market, the curve around it is fixed
 const TARGET_UTILIZATION = 0.9;
@@ -120,6 +125,9 @@ async function fetchMarketFigures(marketId: string, debtDecimals: number): Promi
   };
 }
 
+const getListedMarkets = unstable_cache(fetchListedMarkets, ['morpho-listed-markets'], { revalidate: REVALIDATE_SECS });
+const getMarketFigures = unstable_cache(fetchMarketFigures, ['morpho-market-figures'], { revalidate: REVALIDATE_SECS });
+
 // Morpho's USD price of a token, undefined when it has none
 async function fetchTokenPrice(address: string): Promise<number | undefined> {
   const { data } = await fetchJson<{ data: { price: number | null } }>(`${MORPHO_API}/tokens/${CHAIN_ID}:${address}/price`);
@@ -127,27 +135,29 @@ async function fetchTokenPrice(address: string): Promise<number | undefined> {
 }
 
 // the token holders of a main list stable get, the one a market takes as collateral
-const getCollateralToken = (rate: StakingData) => rate.zapAddress
+const getCollateralToken = (rate: CollateralToken) => rate.zapAddress
   ? { symbol: rate.zapSymbol || rate.symbol, decimals: rate.zapDecimals ?? rate.decimals }
   : { symbol: rate.symbol, decimals: rate.decimals };
 
-// Morpho markets borrowing a dollar stablecoin against a stablecoin of the main list
-export async function fetchMorphoMarkets(rates: StakingData[]): Promise<LeverageData[]> {
+// Morpho markets borrowing a dollar stablecoin against a stablecoin of the main list, or a PT on one
+export async function fetchMorphoMarkets(rates: StakingData[], pts: CollateralToken[] = []): Promise<LeverageData[]> {
   try {
-    const collateralRates = getCollateralRates(rates);
+    const collateralRates = getCollateralRates([...rates, ...pts]);
     if (!collateralRates.size) return [];
     const mainListCoins = getMainListCoins(rates);
-    const listedMarkets = await fetchListedMarkets([...collateralRates.keys()]);
+    const listedMarkets = await getListedMarkets([...collateralRates.keys()]);
     const candidates = listedMarkets.flatMap(market => {
       const rate = collateralRates.get(market.collateral_token.toLowerCase());
       const debtToken = DEBT_TOKENS.get(market.loan_token.toLowerCase());
-      return rate && debtToken ? [{ market, rate, debtToken }] : [];
+      // a max LTV too low for a loop rules the market out before its figures are requested
+      const isLoopable = getMaxLeverage(Number(market.lltv_wad) / 1e18) >= MIN_LEVERAGE;
+      return rate && debtToken && isLoopable ? [{ market, rate, debtToken }] : [];
     });
 
     const markets = await Promise.all(candidates.map(async ({ market, rate, debtToken }) => {
       try {
         const [figures, collateralPrice] = await Promise.all([
-          fetchMarketFigures(market.market_id, debtToken.decimals),
+          getMarketFigures(market.market_id, debtToken.decimals),
           // a position is valued at the main list's price, Morpho's is only needed without one
           rate.vaultPrice ? undefined : fetchTokenPrice(market.collateral_token).catch(() => undefined),
         ]);
@@ -172,6 +182,7 @@ export async function fetchMorphoMarkets(rates: StakingData[]): Promise<Leverage
           maxLeverage,
           maxLtv: lltv * 100,
           collateralApy,
+          collateralMaturity: rate.maturity,
           pointsMultiplier: getEthenaMultiplier('Morpho', [collateralToken.symbol]),
           borrowApy: figures.borrowApy,
           maxNetApy: getNetApy(collateralApy, figures.borrowApy, maxLeverage),

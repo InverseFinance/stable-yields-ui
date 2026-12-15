@@ -30,7 +30,9 @@ function positionToToken(pos: VaultPosition): SupportedToken {
     decimals: pos.decimals,
     logoUri: pos.stakingData.image,
     usd: pos.usdValue,
-    isVault: true,
+    // a stablecoin held idle is no vault
+    isVault: !pos.idle,
+    isStablish: pos.idle,
     coingeckoId: '',
   };
 }
@@ -79,6 +81,8 @@ export function ManagePositionModal({
   yieldData,
   tokenPrices,
   address,
+  initialDestination,
+  initialAmount,
   onDismiss,
   onSuccess,
 }: {
@@ -87,11 +91,14 @@ export function ManagePositionModal({
   yieldData: StakingData[];
   tokenPrices: TokenPrices;
   address: `0x${string}`;
+  // set for a rotation: the token to move the position to, and how much of it
+  initialDestination?: string;
+  initialAmount?: string;
   onDismiss: () => void;
   onSuccess: () => void;
 }) {
   const [sourceToken, setSourceToken] = useState<SupportedToken>(() => positionToToken(position));
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialAmount ?? '');
   const [ensoStep, setEnsoStep] = useState<EnsoStep>('idle');
   const [slippageSetting, setSlippageSetting] = useState<SlippageSetting>('auto');
   const [walletBalances, setWalletBalances] = useState<Record<string, { amountWei: bigint; decimals: number; formatted: string }>>({});
@@ -125,7 +132,8 @@ export function ManagePositionModal({
   const { tokens: allDestTokens, metaMap: destMeta } = buildDestTokens(yieldData, tokenPrices);
   const destTokens = allDestTokens.filter(t => t.address.toLowerCase() !== sourceToken.address.toLowerCase());
   const [destToken, setDestToken] = useState<SupportedToken>(() => {
-    return destTokens.find(t => t.address.toLowerCase() === USDC_ADDRESS.toLowerCase()) ?? destTokens[0];
+    const findToken = (address?: string) => destTokens.find(t => t.address.toLowerCase() === address?.toLowerCase());
+    return findToken(initialDestination) ?? findToken(USDC_ADDRESS) ?? destTokens[0];
   });
 
   const baseSourceTokens = allPositions.map(positionToToken);
@@ -158,7 +166,8 @@ export function ManagePositionModal({
     ];
 
   const sourceMeta: Record<string, TokenMeta> = Object.fromEntries(
-    allPositions.map(p => [p.tokenAddress.toLowerCase(), { apy: p.stakingData.apy, tvl: p.stakingData.tvl }])
+    // an idle stablecoin earns nothing, and has no vault TVL
+    allPositions.map(p => [p.tokenAddress.toLowerCase(), p.idle ? { apy: 0 } : { apy: p.stakingData.apy, tvl: p.stakingData.tvl }])
   );
   const sourceBals: Record<string, string> = Object.fromEntries(
     allPositions.map(p => [p.tokenAddress.toLowerCase(), p.balance < 0.0001 ? '<0.0001' : p.balance.toFixed(4)])

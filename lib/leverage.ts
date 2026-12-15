@@ -1,4 +1,4 @@
-import { LeverageData, StakingData } from '@/app/types';
+import { CollateralToken, LeverageData } from '@/app/types';
 
 export const ETHENA_ICON = 'https://assets.coingecko.com/coins/images/36530/standard/ethena.png?1711701436';
 
@@ -21,8 +21,8 @@ export const isWorthLeveraging = (market: LeverageData) =>
 // a market that has lent out all it can is no opportunity, a position held in it still is one
 export const hasRoomToBorrow = (market: LeverageData) => market.liquidity >= MIN_LIQUIDITY_USD;
 
-// main list stables keyed by the lowercase address of the token holders get, the one used as collateral
-export function getCollateralRates(rates: StakingData[]): Map<string, StakingData> {
+// main list stables and PTs keyed by the lowercase address of the token holders get, the one used as collateral
+export function getCollateralRates(rates: CollateralToken[]): Map<string, CollateralToken> {
   return new Map(rates.flatMap(rate => {
     const address = (rate.zapAddress || rate.address)?.toLowerCase();
     return address ? [[address, rate] as const] : [];

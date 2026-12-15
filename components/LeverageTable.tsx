@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import { ExternalLink } from 'lucide-react';
 import { LeverageData, LpCoin } from '@/app/types';
 import { gaEvent } from '@/lib/analytics';
-import { smartShortNumber } from '@/lib/utils';
+import { formatDate, smartShortNumber } from '@/lib/utils';
 import { captureAsPng, fetchAsDataUrl, fetchDataUrlMap } from '@/lib/screenshot';
 import { ETHENA_ICON } from '@/lib/leverage';
 import type { PromoBullet } from '@/lib/generatePromoImage';
@@ -26,9 +26,11 @@ const SCREENSHOT_ROWS = 10;
 const formatPercent = (value: number) => value ? `${value.toFixed(2)}%` : '-';
 const formatLeverage = (leverage: number) => `${leverage.toFixed(1)}x`;
 const formatBorrowApy = (market: LeverageData) => `${formatPercent(market.borrowApy)}${market.fixedBorrowRate ? ' fixed' : ''}`;
+// a PT's APY is fixed until it matures
+const formatCollateralApy = (market: LeverageData) => `${formatPercent(market.collateralApy)}${market.collateralMaturity ? ' fixed' : ''}`;
 const toSlug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-const Pill = ({ children, title, tone = 'border-border bg-muted/40 text-muted-foreground' }: { children: ReactNode; title?: string; tone?: string }) => (
+export const Pill = ({ children, title, tone = 'border-border bg-muted/40 text-muted-foreground' }: { children: ReactNode; title?: string; tone?: string }) => (
   <span
     title={title}
     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-xs font-normal whitespace-nowrap ${tone}`}
@@ -38,7 +40,7 @@ const Pill = ({ children, title, tone = 'border-border bg-muted/40 text-muted-fo
 );
 
 // APY earned on one side, rate paid on the other
-const EARNED_TONE = 'border-success/30 bg-success/10 text-muted-foreground';
+export const EARNED_TONE = 'border-success/30 bg-success/10 text-muted-foreground';
 const PAID_TONE = 'border-accent/30 bg-accent/10 text-muted-foreground';
 
 // an LP's coins take the width of a single icon, so the symbols line up across rows
@@ -48,7 +50,7 @@ const CoinIconGroup = ({ coins }: { coins: LpCoin[] }) => (
   </span>
 );
 
-const TokenCell = ({ coins, symbol, pills }: { coins: LpCoin[]; symbol: string; pills: ReactNode }) => (
+export const TokenCell = ({ coins, symbol, pills }: { coins: LpCoin[]; symbol: string; pills: ReactNode }) => (
   <div className="flex flex-col items-start gap-1">
     <span className="flex items-center gap-2">
       <CoinIconGroup coins={coins} />
@@ -60,7 +62,7 @@ const TokenCell = ({ coins, symbol, pills }: { coins: LpCoin[]; symbol: string; 
 
 // What the market offers, listed in its promo image
 const getPromoBullets = (market: LeverageData): PromoBullet[] => [
-  { icon: 'layers', text: `${market.collateral.symbol} earns ${formatPercent(market.collateralApy)} APY` },
+  { icon: 'layers', text: `${market.collateral.symbol} earns ${formatCollateralApy(market)} APY` },
   { icon: 'zap', text: `Borrow ${market.debt.symbol} at ${formatBorrowApy(market)}` },
   { icon: 'recycle', text: `Loop up to ${formatLeverage(market.maxLeverage)}` },
   ...(market.pointsMultiplier
@@ -89,7 +91,12 @@ const COLUMNS: Column[] = [
         symbol={market.collateral.symbol}
         pills={(
           <>
-            <Pill tone={EARNED_TONE}>{formatPercent(market.collateralApy)} APY</Pill>
+            <Pill
+              tone={EARNED_TONE}
+              title={market.collateralMaturity ? `Fixed until the PT matures on ${formatDate(market.collateralMaturity)}` : undefined}
+            >
+              {formatCollateralApy(market)} APY
+            </Pill>
             {!!market.pointsMultiplier && (
               <PointsPill
                 multiplier={market.pointsMultiplier}
@@ -339,7 +346,8 @@ export function LeverageTable({ markets }: { markets: LeverageData[] }) {
           </div>
         </div>
         <p className="text-muted-foreground text-xs sm:text-sm mt-2">
-          Borrow a stablecoin against one of the Stables list and loop it. The max leverage is the theoretical max
+          Borrow a stablecoin against one of the Stables list, or a Pendle PT on one, and loop it. A PT&apos;s APY is
+          fixed until it matures. The max leverage is the theoretical max
           regarding the market&apos;s LTV.
         </p>
       </motion.div>
@@ -359,7 +367,7 @@ export function LeverageTable({ markets }: { markets: LeverageData[] }) {
               imageAlt={selectedMarket.project}
               stats={[
                 { label: 'Max net APY', value: `${formatPercent(selectedMarket.maxNetApy)} at ${formatLeverage(selectedMarket.maxLeverage)}` },
-                { label: `${selectedMarket.collateral.symbol} APY`, value: formatPercent(selectedMarket.collateralApy) },
+                { label: `${selectedMarket.collateral.symbol} APY`, value: formatCollateralApy(selectedMarket) },
                 { label: `${selectedMarket.debt.symbol} borrow APY`, value: formatBorrowApy(selectedMarket) },
                 { label: 'Liquidity', value: smartShortNumber(selectedMarket.liquidity, 1, true, true) },
                 ...(selectedMarket.utilization === undefined ? [] : [{ label: 'Utilisation', value: formatPercent(selectedMarket.utilization) }]),

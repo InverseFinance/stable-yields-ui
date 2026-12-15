@@ -201,6 +201,8 @@ export const SUPPORTED_TOKENS: SupportedToken[] = [
     name: 'BOLD Stablecoin',
     decimals: 18,
     logoUri: 'https://assets.coingecko.com/coins/images/56069/standard/BOLD_logo.png?1748265087',
+    isIdleStable: true,
+    isStablish: true,
     coingeckoId: 'liquity-bold-2',
   },
 ];

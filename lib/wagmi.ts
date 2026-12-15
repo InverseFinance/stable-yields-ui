@@ -26,6 +26,13 @@ export const wagmiConfig = createConfig({
   connectors,
   chains: [mainnet],
   transports: {
-    [mainnet.id]: fallback([unstable_connector(injected), http()]),
+    // the wallet's RPC, else public ones open to browsers: wallets get scanned without one connected,
+    // and viem's default endpoint rate limits
+    [mainnet.id]: fallback([
+      unstable_connector(injected),
+      http('https://ethereum-rpc.publicnode.com'),
+      http(),
+      http('https://eth.drpc.org'),
+    ]),
   },
 });

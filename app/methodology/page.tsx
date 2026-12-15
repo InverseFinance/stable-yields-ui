@@ -27,6 +27,7 @@ export default function MethodologyPage() {
             <strong>Onchain</strong>, The primary source
             is on calculations based on onchain data using the vault exchange rates between now and a historical date then extrapolated, this is true for the APY,
             30-day and 90-day APYs, for non-standard ERC4626 vaults we fallback to defillama data or the project's own APIs.
+            Maple&apos;s syrup vaults don&apos;t grow evenly from one block to the next, so their current APY is DefiLlama&apos;s.
           </li>
           <li>
             <strong>DeFiLlama Yields API</strong>, Historical APY on charts and TVL data
@@ -38,6 +39,10 @@ export default function MethodologyPage() {
             <strong>CoinGecko Price Feeds</strong>, Token prices in USD are
             fetched from CoinGecko&apos;s API to enable accurate deposit value
             calculations and cross-token comparisons.
+          </li>
+          <li>
+            <strong>Pendle API</strong>, The fixed APY, maturity and liquidity of
+            the Pendle PTs in the Fixed Yield tab come from Pendle&apos;s markets.
           </li>
           <li>
             <strong>US Treasury Rates</strong>, The 1-month US Treasury bill
@@ -115,6 +120,32 @@ export default function MethodologyPage() {
           yield-bearing stablecoin&apos;s smart contract. TVL data is sourced
           from DeFiLlama.
         </p>
+      </section>
+
+      <section>
+        <h2>Fixed Yield</h2>
+        <p>
+          The Fixed Yield tab lists the Pendle principal tokens (PTs) on the
+          stablecoins of the Stables tab, or on the stablecoin one of them is
+          built on, like USDe for sUSDe. A PT is bought at a discount and is
+          worth its stablecoin at maturity: the discount makes a yield that is
+          fixed until then.
+        </p>
+        <ul>
+          <li>
+            <strong>Fixed APY</strong>, the implied APY of the PT&apos;s Pendle
+            market, what buying the PT now earns if held until maturity.
+          </li>
+          <li>
+            <strong>Variable APY</strong>, the 30-day average APY of the
+            stablecoin in the Stables tab, to compare the fixed yield with.
+          </li>
+          <li>
+            A PT is listed with a week at least before maturity, and $100k at
+            least in its Pendle market. PTs are not in the Stables tab, the
+            Leverage tab lists the lending markets taking them as collateral.
+          </li>
+        </ul>
       </section>
 
       <section>

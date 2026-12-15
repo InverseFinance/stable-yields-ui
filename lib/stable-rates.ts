@@ -71,6 +71,9 @@ interface StableVault {
   // APY the project reports, DefiLlama's pool APY when unset or unavailable,
   // shown when the exchange rate didn't grow in the last block
   fetchProjectApy?: () => Promise<number>;
+  // the exchange rate grows unevenly from block to block, e.g. Maple's with loan payments,
+  // so the last block's growth misses part of the yield and the reported APY is the current one
+  useReportedApy?: boolean;
   // TVL in USD, DefiLlama's pool TVL when unset
   getTvl?: (inputs: TvlInputs) => number;
   image: string;
@@ -304,6 +307,32 @@ const STABLE_VAULTS: StableVault[] = [
     fetchProjectApy: () => fetchMonolithStakingApy(2),
     image: 'https://app.monolith.market/coins/0xd0a32f6d4850f9d6df7d4f8f84af1fcd3cf993cc.png',
   },
+  {
+    symbol: 'syrupUSDC',
+    project: 'Maple',
+    link: 'https://maple.finance/',
+    pool: '43641cf5-a92e-416b-bce9-27113d3c0db6',
+    address: '0x80ac24aA929eaF5013f6436cdA2a7ba190f5Cc0b',
+    underlying: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    underlyingSymbol: 'USDC',
+    coingeckoId: 'usd-coin',
+    pricedToken: 'underlying',
+    useReportedApy: true,
+    image: 'https://coin-images.coingecko.com/coins/images/54658/large/syrupUSDC.png',
+  },
+  {
+    symbol: 'syrupUSDT',
+    project: 'Maple',
+    link: 'https://maple.finance/',
+    pool: '8edfdf02-cdbb-43f7-bca6-954e5fe56813',
+    address: '0x356B8d89c1e1239Cbbb9dE4815c39A1474d5BA7D',
+    underlying: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    underlyingSymbol: 'USDT',
+    coingeckoId: 'tether',
+    pricedToken: 'underlying',
+    useReportedApy: true,
+    image: 'https://coin-images.coingecko.com/coins/images/69514/large/syrupUSDT.png',
+  },
 ];
 
 interface BlockRef {
@@ -472,8 +501,10 @@ async function fetchStableRates(): Promise<StableRates> {
       largeImage: vault.largeImage,
       isVault: true,
       decimals: decimals[i],
-      // growth of the exchange rate in the last block, the reported APY when it didn't grow
-      apy: getApy(i, current, lastBlock) || reportedApy,
+      // growth of the exchange rate in the last block, the reported APY when it didn't grow or grows unevenly
+      apy: vault.useReportedApy
+        ? reportedApy || getApy(i, current, lastBlock)
+        : getApy(i, current, lastBlock) || reportedApy,
       avg30: getApy(i, current, past30d),
       avg60: getApy(i, current, past60d),
       avg90: getApy(i, current, past90d),

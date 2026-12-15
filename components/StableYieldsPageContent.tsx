@@ -10,8 +10,11 @@ import { fetchLlamalendMarkets } from "@/lib/llamalend";
 import { fetchMorphoMarkets } from "@/lib/morpho";
 import { fetchFirmMarkets } from "@/lib/firm";
 import { getStableRates } from "@/lib/stable-rates";
+import { fetchPendlePts, isBuyablePt, toCollateralToken } from "@/lib/pendle";
+import { getProjectLabel } from "@/lib/utils";
 
 export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:text-8xl lg:text-8xl', tab = 'stables' }: { title: string, titleSize?: string, tab?: TabKey }) {
+  const renderedAt = Date.now();
   // doesn't reject, and isn't needed by the other requests, so it runs alongside all of them
   const usTreasuryYieldPromise = fetchUsTreasuryYield();
   const [stablesRes, tokenPricesRes] = await Promise.allSettled([
@@ -25,7 +28,10 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
 
   // copies, the cached rates are shared with other renders
   const rates: (StakingData & { tvlGrowth90?: number })[] = stables.rates.map(r => ({ ...r }));
-  const [chartResults, curveLps, convexLps, stakeDaoLps, yearnLps, llamalendMarkets, morphoMarkets, firmMarkets, usTreasuryYield] = await Promise.all([
+  // Pendle PTs on the stables, listed in their own tab and taken as collateral by the leverage markets
+  const ptsPromise = fetchPendlePts(rates);
+  const ptCollateralsPromise = ptsPromise.then(pts => pts.map(toCollateralToken));
+  const [chartResults, curveLps, convexLps, stakeDaoLps, yearnLps, llamalendMarkets, morphoMarkets, firmMarkets, usTreasuryYield, pts] = await Promise.all([
     Promise.allSettled(rates.map(async (r: StakingData) => {
       if (!r.pool) return [];
       const data = await fetch(`https://yields.llama.fi/chart/${r.pool}`);
@@ -36,10 +42,11 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
     fetchConvexLps(rates),
     fetchStakeDaoLps(rates),
     fetchYearnLps(rates),
-    fetchLlamalendMarkets(rates),
-    fetchMorphoMarkets(rates),
-    fetchFirmMarkets(rates),
+    ptCollateralsPromise.then(collaterals => fetchLlamalendMarkets(rates, collaterals)),
+    ptCollateralsPromise.then(collaterals => fetchMorphoMarkets(rates, collaterals)),
+    ptCollateralsPromise.then(collaterals => fetchFirmMarkets(rates, collaterals)),
     usTreasuryYieldPromise,
+    ptsPromise,
   ]);
 
   const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -83,12 +90,14 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
           chartData={chartData}
           lps={[...curveLps, ...convexLps, ...stakeDaoLps, ...yearnLps]}
           leverage={[...llamalendMarkets, ...morphoMarkets, ...firmMarkets]}
+          fixedYields={pts.filter(isBuyablePt)}
           data={rates.map((r: StakingData, index: number) => ({
             ...r,
             project: r.project.replace('FiRM', 'Inverse').replace(/fx-protocol/, '(fx) Protocol'),
-            projectLabel: r.project.replace('FiRM', 'Inverse').replace(/fx-protocol/ig, 'f(x) Protocol'),
+            projectLabel: getProjectLabel(r.project),
             symbol: r.symbol.replace('fxSave', 'fxSAVE'),
           }))} timestamp={stables.timestamp}
+          renderedAt={renderedAt}
         />
       </div>
     </>

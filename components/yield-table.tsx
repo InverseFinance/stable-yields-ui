@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ChartData, LeverageData, LpData, StakingData } from "@/app/types";
+import { ChartData, FixedYieldData, LeverageData, LpData, StakingData } from "@/app/types";
 import FuturisticTable from "./ui/futuristic-table";
 import FuturisticChart from "./ui/futuristic-chart";
 import { TokenPrices } from "@/lib/fetchTokenPrices";
@@ -10,6 +10,7 @@ import { gaEvent } from "@/lib/analytics";
 import { UserPositions } from "./UserPositions";
 import { LpsTable } from "./LpsTable";
 import { LeverageTable } from "./LeverageTable";
+import { FixedYieldTable } from "./FixedYieldTable";
 import { hasRoomToBorrow } from "@/lib/leverage";
 
 const COLUMNS = [
@@ -61,6 +62,7 @@ const COLUMNS = [
 
 const TABS = [
     { key: 'stables', label: 'Stables', path: '/' },
+    { key: 'fixed-yield', label: 'Fixed Yield', path: '/fixed-yield' },
     { key: 'stable-pairs', label: 'Stable Pairs', path: '/pairs' },
     { key: 'leverage', label: 'Leverage', path: '/leverage' },
 ] as const;
@@ -75,6 +77,7 @@ const isTabPath = (pathname: string) => TABS.some(tab => tab.path === (pathname.
 // stable default, the positions reload when the LPs change
 const NO_LPS: LpData[] = [];
 const NO_LEVERAGE: LeverageData[] = [];
+const NO_FIXED_YIELDS: FixedYieldData[] = [];
 
 const TabEmptyState = ({ text }: { text: string }) => (
     <div className="bg-container rounded-2xl p-10 sm:p-16 text-center text-muted-foreground text-sm sm:text-base">
@@ -87,7 +90,9 @@ export const YieldTable = ({
     chartData,
     lps = NO_LPS,
     leverage = NO_LEVERAGE,
+    fixedYields = NO_FIXED_YIELDS,
     timestamp,
+    renderedAt,
     usTreasuryYield,
     tokenPrices,
     initialTab = 'stables',
@@ -96,7 +101,10 @@ export const YieldTable = ({
     chartData: ChartData[];
     lps?: LpData[];
     leverage?: LeverageData[];
+    fixedYields?: FixedYieldData[];
     timestamp: number;
+    // when the page was rendered, what the PTs' days left are counted from
+    renderedAt: number;
     usTreasuryYield: number;
     tokenPrices: TokenPrices
     // tab the page it is rendered on points to
@@ -156,6 +164,11 @@ export const YieldTable = ({
                             />
                             <FuturisticChart data={chartData} />
                         </div>
+                    </div>
+                    <div id="yields-panel-fixed-yield" role="tabpanel" aria-labelledby="yields-tab-fixed-yield" hidden={activeTab !== 'fixed-yield'}>
+                        {fixedYields.length > 0
+                            ? <FixedYieldTable pts={fixedYields} now={renderedAt} />
+                            : <TabEmptyState text="No fixed yields available right now" />}
                     </div>
                     <div id="yields-panel-stable-pairs" role="tabpanel" aria-labelledby="yields-tab-stable-pairs" hidden={activeTab !== 'stable-pairs'}>
                         {lps.length > 0

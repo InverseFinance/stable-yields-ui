@@ -33,7 +33,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     ],
     redeemableVia: [
       "Direct redemption via the sDOLA contract on Ethereum",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
       "sDOLA Earn app (earn.inverse.finance)",
     ],
     sections: [
@@ -82,7 +82,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "Ethena app (ethena.fi), 7-day unstaking cooldown",
       "Secondary market swaps on DEXs (instant, may have slippage)",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {
@@ -129,7 +129,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "Sky app (sky.money), instant withdrawal",
       "Secondary market swaps on DEXs",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {
@@ -176,7 +176,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "Frax Finance app (frax.finance), instant unstaking",
       "Secondary market swaps on Curve and other DEXs",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {
@@ -223,7 +223,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "Curve Finance app (curve.fi), instant withdrawal",
       "Secondary market swaps on Curve pools",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {
@@ -270,7 +270,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "f(x) Protocol app (fx.aladdin.club)",
       "Secondary market swaps on DEXs",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {
@@ -315,7 +315,7 @@ export const ASSET_CONTENT: Record<string, AssetContent> = {
     redeemableVia: [
       "Liquity V2 interface",
       "Secondary market swaps on DEXs",
-      "Stable Yields interface (0.1% Enso routing fee)",
+      "Stable Yields interface (0.02% Enso routing fee)",
     ],
     sections: [
       {

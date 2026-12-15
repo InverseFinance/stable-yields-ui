@@ -74,7 +74,7 @@ export default function AboutPage() {
         <h2>Fee Transparency</h2>
         <p>
           If you choose to swap or deposit into a yield-bearing stablecoin
-          through our interface, a <strong>0.1% routing fee</strong> (10 basis
+          through our interface, a <strong>0.02% routing fee</strong> (2 basis
           points) is applied via{" "}
           <a href="https://enso.finance" target="_blank" rel="noopener noreferrer">
             Enso Finance

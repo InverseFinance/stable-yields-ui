@@ -3,7 +3,7 @@ import { SDOLA_ADDRESS } from '@/lib/contracts';
 
 // fee receiver contract, sweeps go to Inverse Treasury address
 export const FEE_RECEIVER = '0x8dF2fBeBc0fe876e4001b9E89361C5aE02d663d2';
-export const FEE_BPS = 10;
+export const FEE_BPS = 2;
 
 let client: EnsoClient | null = null;
 

@@ -1,5 +1,5 @@
 import { isAddress } from 'viem';
-import { LeverageData, StakingData } from '@/app/types';
+import { CollateralToken, LeverageData, StakingData } from '@/app/types';
 import { getCollateralRates, getNetApy, isWorthLeveraging, MIN_MARKET_ASSETS_USD } from '@/lib/leverage';
 import { getEthenaMultiplier } from '@/lib/ethena-points';
 import { fetchJson, getMainListCoins, toLpCoins } from '@/lib/lps';
@@ -26,10 +26,10 @@ interface LlamalendApiMarket {
 export const getLlamalendMarketUrl = (controller: string) =>
   `https://www.curve.finance/lend/ethereum/markets/${controller}`;
 
-// Llamalend markets borrowing crvUSD against a stablecoin of the main list
-export async function fetchLlamalendMarkets(rates: StakingData[]): Promise<LeverageData[]> {
+// Llamalend markets borrowing crvUSD against a stablecoin of the main list, or a PT on one
+export async function fetchLlamalendMarkets(rates: StakingData[], pts: CollateralToken[] = []): Promise<LeverageData[]> {
   try {
-    const collateralRates = getCollateralRates(rates);
+    const collateralRates = getCollateralRates([...rates, ...pts]);
     const mainListCoins = getMainListCoins(rates);
     const { chains } = await fetchJson<{ chains: Record<string, { data: LlamalendApiMarket[] }> }>(LENDING_MARKETS_API);
 
@@ -62,6 +62,7 @@ export async function fetchLlamalendMarkets(rates: StakingData[]): Promise<Lever
         maxLeverage,
         maxLtv: market.max_ltv,
         collateralApy,
+        collateralMaturity: rate.maturity,
         pointsMultiplier: getEthenaMultiplier('Llamalend', [market.collateral_token.symbol]),
         borrowApy,
         maxNetApy: getNetApy(collateralApy, borrowApy, maxLeverage),

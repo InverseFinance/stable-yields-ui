@@ -28,7 +28,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     slug: "is-stable-yields-free",
     question: "Is Stable Yields free to use?",
-    answer: "Yes, viewing and comparing yields on Stable Yields is completely free with no account required. If you choose to swap or deposit into a yield-bearing stablecoin through our interface, a 0.1% routing fee is applied via Enso Finance, our swap aggregation partner. You can always deposit directly through the issuing protocol's own interface to avoid this fee.",
+    answer: "Yes, viewing and comparing yields on Stable Yields is completely free with no account required. If you choose to swap or deposit into a yield-bearing stablecoin through our interface, a 0.02% routing fee is applied via Enso Finance, our swap aggregation partner. You can always deposit directly through the issuing protocol's own interface to avoid this fee.",
   },
   {
     slug: "risks-of-yield-bearing-stablecoins",

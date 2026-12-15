@@ -27,6 +27,46 @@ export interface StakingData {
     logoUri?: string;
 }
 
+// What the leverage markets need to know of a token taken as collateral
+export type CollateralToken = Pick<StakingData, 'symbol' | 'image' | 'apy' | 'vaultPrice' | 'decimals' | 'address' | 'zapAddress' | 'zapSymbol' | 'zapDecimals'> & {
+    // set for a Pendle PT, whose APY is fixed until then, in ms
+    maturity?: number;
+};
+
+// A Pendle PT on a stablecoin of the main list, or on the one such a stablecoin is built on:
+// it's worth one accounting asset at maturity, bought at a discount that makes its fixed yield
+export interface FixedYieldData {
+    // Pendle market address
+    id: string;
+    // with its maturity, e.g. PT-sUSDe-25FEB2027
+    symbol: string;
+    // without its maturity, e.g. PT-sUSDe
+    name: string;
+    // PT token
+    address: `0x${string}`;
+    decimals: number;
+    image: string;
+    // the stablecoin the PT is on
+    underlyingSymbol: string;
+    underlyingImage: string;
+    // issuer of the stablecoin, as named in the main list
+    project: string;
+    projectLabel: string;
+    // what the PT is worth one of at maturity, e.g. USDe for PT-sUSDe
+    accountingSymbol: string;
+    // yield locked in when buying now, in %
+    fixedApy: number;
+    // 30d average APY of the stablecoin when it's in the main list, in %
+    variableApy?: number;
+    // in ms
+    maturity: number;
+    // USD in the Pendle market, what can be bought without moving the price much
+    liquidity: number;
+    // USD price of one PT
+    price: number;
+    link: string;
+}
+
 export interface LpCoin {
     address: string;
     symbol: string;
@@ -102,6 +142,8 @@ export interface LeverageData {
     maxLtv: number;
     // APY of the collateral in the main list
     collateralApy: number;
+    // set when the collateral is a Pendle PT, whose APY is fixed until then, in ms
+    collateralMaturity?: number;
     // Ethena sats per dollar of collateral, when it earns some
     pointsMultiplier?: number;
     borrowApy: number;
