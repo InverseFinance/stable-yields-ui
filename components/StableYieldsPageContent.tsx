@@ -9,18 +9,22 @@ import { fetchUsTreasuryYield } from "@/lib/treasury";
 import { fetchLlamalendMarkets } from "@/lib/llamalend";
 import { fetchMorphoMarkets } from "@/lib/morpho";
 import { fetchFirmMarkets } from "@/lib/firm";
+import { getStableRates } from "@/lib/stable-rates";
 
 export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:text-8xl lg:text-8xl', tab = 'stables' }: { title: string, titleSize?: string, tab?: TabKey }) {
   // doesn't reject, and isn't needed by the other requests, so it runs alongside all of them
   const usTreasuryYieldPromise = fetchUsTreasuryYield();
   const [stablesRes, tokenPricesRes] = await Promise.allSettled([
-    fetch(`https://www.inverse.finance/api/dola/sdola-comparator?v=2`),
+    getStableRates(),
     fetchTokenPrices(),
   ])
-  const json = stablesRes.status === 'fulfilled' ? await stablesRes.value.json() : { rates: [] };
+  if (stablesRes.status === 'rejected') console.error('Failed to get the stable rates:', stablesRes.reason);
+  // without a timestamp the table doesn't show when the rates were updated
+  const stables = stablesRes.status === 'fulfilled' ? stablesRes.value : { timestamp: 0, rates: [] };
   const tokenPrices = tokenPricesRes.status === 'fulfilled' ? tokenPricesRes.value : {};
 
-  const rates = json.rates.filter((r: StakingData) => !['sDAI'].includes(r.symbol));
+  // copies, the cached rates are shared with other renders
+  const rates: (StakingData & { tvlGrowth90?: number })[] = stables.rates.map(r => ({ ...r }));
   const [chartResults, curveLps, convexLps, stakeDaoLps, yearnLps, llamalendMarkets, morphoMarkets, firmMarkets, usTreasuryYield] = await Promise.all([
     Promise.allSettled(rates.map(async (r: StakingData) => {
       if (!r.pool) return [];
@@ -84,7 +88,7 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
             project: r.project.replace('FiRM', 'Inverse').replace(/fx-protocol/, '(fx) Protocol'),
             projectLabel: r.project.replace('FiRM', 'Inverse').replace(/fx-protocol/ig, 'f(x) Protocol'),
             symbol: r.symbol.replace('fxSave', 'fxSAVE'),
-          }))} timestamp={json.timestamp}
+          }))} timestamp={stables.timestamp}
         />
       </div>
     </>

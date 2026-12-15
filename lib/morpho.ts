@@ -128,7 +128,7 @@ async function fetchTokenPrice(address: string): Promise<number | undefined> {
 
 // the token holders of a main list stable get, the one a market takes as collateral
 const getCollateralToken = (rate: StakingData) => rate.zapAddress
-  ? { symbol: rate.zapSymbol || rate.symbol, decimals: rate.zapDecimals }
+  ? { symbol: rate.zapSymbol || rate.symbol, decimals: rate.zapDecimals ?? rate.decimals }
   : { symbol: rate.symbol, decimals: rate.decimals };
 
 // Morpho markets borrowing a dollar stablecoin against a stablecoin of the main list

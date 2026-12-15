@@ -8,6 +8,9 @@ export interface StakingData {
     tvl: number;
     link: string;
     image: string;
+    largeImage?: string;
+    underlying?: string;
+    underlyingSymbol?: string;
     isVault?: boolean;
     isLp?: boolean;
     pool?: string;
@@ -16,7 +19,7 @@ export interface StakingData {
     totalAssets30d: number;
     totalAssets90d: number;
     decimals: number;
-    zapDecimals: number;
+    zapDecimals?: number;
     zapSymbol?: string;
     zapAddress?: string;
     address?: string;

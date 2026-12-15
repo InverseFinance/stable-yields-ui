@@ -3,7 +3,7 @@ import { Metadata } from "next";
 import { ASSET_CONTENT, ASSET_SLUGS } from "@/lib/asset-content";
 import { JsonLd } from "@/components/JsonLd";
 import { ProseLayout } from "@/components/ProseLayout";
-import { StakingData } from "@/app/types";
+import { getStableRates } from "@/lib/stable-rates";
 
 export function generateStaticParams() {
   return ASSET_SLUGS.map((slug) => ({ asset: slug }));
@@ -30,19 +30,10 @@ export const revalidate = 3600;
 
 async function fetchLiveData(symbol: string) {
   try {
-    const res = await fetch(
-      "https://www.inverse.finance/api/dola/sdola-comparator?v=2",
-      { next: { revalidate: 3600 } }
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    const match = json.rates?.find(
-      (r: StakingData) =>
-        r.symbol.toLowerCase().replace("fxsave", "fxsave") ===
-        symbol.toLowerCase()
-    );
-    return match || null;
-  } catch {
+    const { rates } = await getStableRates();
+    return rates.find((r) => r.symbol.toLowerCase() === symbol.toLowerCase()) || null;
+  } catch (err) {
+    console.error("Failed to get the stable rates:", err);
     return null;
   }
 }
