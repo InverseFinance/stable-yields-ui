@@ -25,6 +25,10 @@ export interface StakingData {
     address?: string;
     name?: string;
     logoUri?: string;
+    // deposits are lent out to borrowers, directly or through other protocols
+    lendsDeposits?: boolean;
+    // what holders wait for to get the underlying back at par, e.g. a cooldown, unset when a redemption is instant
+    exitDelay?: string;
 }
 
 // What the leverage markets need to know of a token taken as collateral
@@ -49,11 +53,11 @@ export interface FixedYieldData {
     // the stablecoin the PT is on
     underlyingSymbol: string;
     underlyingImage: string;
-    // issuer of the stablecoin, as named in the main list
+    // issuer of the stablecoin, as named in the main list, or by Pendle off it
     project: string;
     projectLabel: string;
-    // what the PT is worth one of at maturity, e.g. USDe for PT-sUSDe
-    accountingSymbol: string;
+    // what the PT is worth one of at maturity, e.g. USDe for PT-sUSDe, unknown when Pendle doesn't name it
+    accountingSymbol?: string;
     // yield locked in when buying now, in %
     fixedApy: number;
     // 30d average APY of the stablecoin when it's in the main list, in %
@@ -65,6 +69,9 @@ export interface FixedYieldData {
     // USD price of one PT
     price: number;
     link: string;
+    // on a stablecoin of the main list or on the one such a stablecoin is built on, e.g. USDe for sUSDe,
+    // the others are on the rest of Pendle's stablecoin markets
+    curated: boolean;
 }
 
 export interface LpCoin {

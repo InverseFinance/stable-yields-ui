@@ -78,6 +78,13 @@ interface StableVault {
   getTvl?: (inputs: TvlInputs) => number;
   image: string;
   largeImage?: string;
+  // deposits are lent out to borrowers, directly or through other protocols' markets,
+  // the tables' "No rehypothecation" filter hides the stable
+  lendsDeposits?: boolean;
+  // what holders wait for to redeem at par, unset when a redemption is instant
+  exitDelay?: string;
+  // reads it onchain when the protocol can change it, exitDelay being kept when that fails
+  fetchExitDelay?: () => Promise<string | undefined>;
 }
 
 // APY of an APR in %, compounded a number of times a year
@@ -131,6 +138,25 @@ async function fetchSDolaApy(): Promise<number> {
   return aprToApy(Number(revenue) / Number(totalAssets) * WEEKS_PER_YEAR * 100, WEEKS_PER_YEAR);
 }
 
+const cooldownAbi = parseAbi([
+  'function cooldownDuration() view returns (uint24)',
+  'function redeemCoolDownPeriod() view returns (uint256)',
+]);
+
+// the wait a cooldown in seconds makes, none when it's 0
+function formatCooldown(secs: number): string | undefined {
+  if (secs <= 0) return undefined;
+  if (secs < 3600) return `${Math.max(1, Math.round(secs / 60))}-minute cooldown`;
+  if (secs < ONE_DAY_SECS) return `${Math.round(secs / 3600)}-hour cooldown`;
+  return `${Math.round(secs / ONE_DAY_SECS)}-day cooldown`;
+}
+
+// a cooldown the protocol sets onchain
+async function readCooldown(address: Address, functionName: 'cooldownDuration' | 'redeemCoolDownPeriod'): Promise<string | undefined> {
+  const secs = await archiveClient.readContract({ address, abi: cooldownAbi, functionName });
+  return formatCooldown(Number(secs));
+}
+
 const STABLE_VAULTS: StableVault[] = [
   {
     symbol: 'sfrxUSD',
@@ -156,6 +182,9 @@ const STABLE_VAULTS: StableVault[] = [
     coingeckoId: 'ethena-usde',
     pricedToken: 'underlying',
     fetchProjectApy: fetchEthenaApy,
+    // Ethena sets the unstaking cooldown from the liquidity of USDe's reserve, it has been up to 7 days
+    exitDelay: 'Cooldown',
+    fetchExitDelay: () => readCooldown('0x9D39A5DE30e57443BfF2A8307A4256c8797A3497', 'cooldownDuration'),
     image: 'https://assets.coingecko.com/coins/images/33669/standard/sUSDe-Symbol-Color.png?1716307680',
     largeImage: 'https://cdn.jsdelivr.net/gh/curvefi/curve-assets/images/assets/0x9d39a5de30e57443bff2a8307a4256c8797a3497.png',
   },
@@ -213,6 +242,8 @@ const STABLE_VAULTS: StableVault[] = [
     coingeckoId: 'usds',
     pricedToken: 'underlying',
     fetchProjectApy: () => fetchYearnApy('0x182863131F9a4630fF9E27830d945B1413e347E8'),
+    // not lending, despite its Spark and Grove strategy names: they stake the USDS in Sky's SPK and GROVE
+    // reward farms, which hold it, and sell the rewards for more USDS
     image: 'https://token-assets-one.vercel.app/api/tokens/1/0xdc035d45d973e3ec169d2276ddab16f1e407384f/logo-128.png',
   },
   {
@@ -226,6 +257,9 @@ const STABLE_VAULTS: StableVault[] = [
     // CoinGecko prices fxSAVE, not the stability pool share it holds
     coingeckoId: 'fx-usd-saving',
     pricedToken: 'vault',
+    // the stability pool fxSAVE redeems from makes redemptions wait a cooldown, unless they pay a fee
+    exitDelay: 'Cooldown',
+    fetchExitDelay: () => readCooldown('0x65C9A641afCEB9C0E6034e558A319488FA0FA3be', 'redeemCoolDownPeriod'),
     image: 'https://raw.githubusercontent.com/AladdinDAO/aladdin-assets/refs/heads/main/images/branding/fxSave.png',
   },
   {
@@ -265,6 +299,8 @@ const STABLE_VAULTS: StableVault[] = [
     coingeckoId: 'tether',
     pricedToken: 'underlying',
     fetchProjectApy: () => fetchYearnApy('0x310B7Ea7475A0B449Cfd73bE81522F1B88eFAFaa'),
+    // supplied to SparkLend and to a Yearn-curated Morpho vault
+    lendsDeposits: true,
     image: 'https://token-assets-one.vercel.app/api/tokens/1/0xdac17f958d2ee523a2206206994597c13d831ec7/logo-128.png',
   },
   {
@@ -280,6 +316,8 @@ const STABLE_VAULTS: StableVault[] = [
     fetchProjectApy: () => fetchYearnApy('0x696d02Db93291651ED510704c9b286841d506987'),
     // the vault's assets less the TVL of DefiLlama's yvUSD pool, whose underlying token is yvUSD itself
     getTvl: ({ totalAssets, llamaTvl }) => totalAssets - (llamaTvl || 0),
+    // part of it is lent on Morpho and other markets, some through loops, the rest is mostly in yvUSDS-1
+    lendsDeposits: true,
     image: 'https://yearn.fi/yvusd-128.png',
   },
   {
@@ -318,6 +356,9 @@ const STABLE_VAULTS: StableVault[] = [
     coingeckoId: 'usd-coin',
     pricedToken: 'underlying',
     useReportedApy: true,
+    // lent to institutional borrowers, withdrawals wait their turn as loans are repaid
+    lendsDeposits: true,
+    exitDelay: 'Withdrawal queue',
     image: 'https://coin-images.coingecko.com/coins/images/54658/large/syrupUSDC.png',
   },
   {
@@ -331,6 +372,8 @@ const STABLE_VAULTS: StableVault[] = [
     coingeckoId: 'tether',
     pricedToken: 'underlying',
     useReportedApy: true,
+    lendsDeposits: true,
+    exitDelay: 'Withdrawal queue',
     image: 'https://coin-images.coingecko.com/coins/images/69514/large/syrupUSDT.png',
   },
 ];
@@ -452,6 +495,17 @@ async function fetchProjectApy(vault: StableVault): Promise<number | undefined> 
   }
 }
 
+// what holders wait for to redeem at par, the configured wait when it can't be read
+async function fetchExitDelay(vault: StableVault): Promise<string | undefined> {
+  if (!vault.fetchExitDelay) return vault.exitDelay;
+  try {
+    return await vault.fetchExitDelay();
+  } catch (err) {
+    console.error(`Failed to read the ${vault.symbol} exit delay:`, err);
+    return vault.exitDelay;
+  }
+}
+
 async function fetchLlamaPoolOf(vault: StableVault): Promise<LlamaPoolPoint | undefined> {
   if (!vault.pool) return undefined;
   try {
@@ -467,7 +521,7 @@ const toAmount = (value: bigint | null | undefined, decimals: number) =>
 
 async function fetchStableRates(): Promise<StableRates> {
   const head = toBlockRef(await archiveClient.getBlock());
-  const [current, lastBlock, past30d, past60d, past90d, decimals, llamaPools, projectApys, prices, dolaPrice] = await Promise.all([
+  const [current, lastBlock, past30d, past60d, past90d, decimals, llamaPools, projectApys, exitDelays, prices, dolaPrice] = await Promise.all([
     takeSnapshot(head),
     getBlock(head.number - BigInt(1)).then(takeSnapshot),
     takePastSnapshot(head, 30),
@@ -476,6 +530,7 @@ async function fetchStableRates(): Promise<StableRates> {
     readDecimals(),
     Promise.all(STABLE_VAULTS.map(fetchLlamaPoolOf)),
     Promise.all(STABLE_VAULTS.map(fetchProjectApy)),
+    Promise.all(STABLE_VAULTS.map(fetchExitDelay)),
     fetchCoingeckoPrices([...new Set(STABLE_VAULTS.map(vault => vault.coingeckoId))]),
     readDolaPrice(),
   ]);
@@ -513,6 +568,8 @@ async function fetchStableRates(): Promise<StableRates> {
       totalAssets,
       totalAssets30d: toAmount(past30d?.states[i].totalAssets, decimals[i]),
       totalAssets90d: toAmount(past90d?.states[i].totalAssets, decimals[i]),
+      lendsDeposits: vault.lendsDeposits,
+      exitDelay: exitDelays[i],
     };
   });
 
@@ -532,5 +589,6 @@ function fetchStableRatesOnce(): Promise<StableRates> {
   return pending;
 }
 
-// Rates shared by the pages, computed again at most every 5 minutes, the last ones are kept when that fails
-export const getStableRates = unstable_cache(fetchStableRatesOnce, ['stable-rates'], { revalidate: REVALIDATE_SECS });
+// Rates shared by the pages, computed again at most every 5 minutes, the last ones are kept when that fails,
+// the key changes with the fields of the rates so that cached ones without a new field aren't served
+export const getStableRates = unstable_cache(fetchStableRatesOnce, ['stable-rates', 'exit-delays'], { revalidate: REVALIDATE_SECS });

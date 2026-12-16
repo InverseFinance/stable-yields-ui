@@ -11,10 +11,6 @@ import { wagmiConfig } from '@/lib/wagmi';
 
 // a smaller gap is within the APYs' day-to-day moves
 export const MIN_YIELD_GAP_APY = 0.5;
-// a rotation taking longer to pay back its costs isn't worth suggesting
-export const MAX_BREAK_EVEN_DAYS = 90;
-// nor one earning less a year, dust isn't worth signing transactions for
-export const MIN_YEARLY_GAIN_USD = 10;
 // gas units of a rotation: the token approval and Enso's route, which redeems, swaps and deposits
 export const ROTATION_GAS = 450_000;
 // price impact of the stablecoin swap a route makes, unless it only deposits a vault's own underlying
@@ -118,10 +114,12 @@ export function getSwitchingCost(holding: Holding, destination: StakingData, gas
   return { fee, gas: gasUsd, slippage, total: fee + (gasUsd ?? 0) + slippage };
 }
 
-// moving a holding to the best stable, when the gap is wide enough and pays the costs back soon enough
+// moving a holding to the best stable: always for an idle one, a zap since it earns nothing where it is,
+// for a position when the gap is wider than the APYs' day-to-day moves,
+// what it costs and when it pays back being shown rather than ruling a move out, however small the holding
 export function getRotation(gap: YieldGap, holding: Holding, gasUsd?: number): Rotation | undefined {
-  if (gap.gapApy < MIN_YIELD_GAP_APY || gap.yearlyGain < MIN_YEARLY_GAIN_USD) return undefined;
+  if (!holding.idle && gap.gapApy < MIN_YIELD_GAP_APY) return undefined;
   const cost = getSwitchingCost(holding, gap.best, gasUsd);
   const breakEvenDays = cost.total / (gap.yearlyGain / 365);
-  return breakEvenDays <= MAX_BREAK_EVEN_DAYS ? { ...gap, cost, breakEvenDays } : undefined;
+  return { ...gap, cost, breakEvenDays };
 }

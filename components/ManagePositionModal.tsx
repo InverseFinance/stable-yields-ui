@@ -91,7 +91,7 @@ export function ManagePositionModal({
   yieldData: StakingData[];
   tokenPrices: TokenPrices;
   address: `0x${string}`;
-  // set for a rotation: the token to move the position to, and how much of it
+  // set for a 1-click zap or rotation: the token to move the holding to, and how much of it
   initialDestination?: string;
   initialAmount?: string;
   onDismiss: () => void;

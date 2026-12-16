@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef, type FormEvent, type ReactNode } from 'react';
 import { useAccount } from 'wagmi';
 import { getGasPrice, readContracts } from 'wagmi/actions';
 import { erc20Abi, formatUnits, isAddress } from 'viem';
@@ -9,9 +9,9 @@ import {
   ArrowRight,
   BadgeCheck,
   Check,
+  ChevronDown,
   CirclePause,
   ExternalLink,
-  Scale,
   TrendingUp,
   Wallet as WalletIcon,
   X,
@@ -34,9 +34,6 @@ import {
   getBestStable,
   getRotation,
   IDLE_STABLES,
-  MAX_BREAK_EVEN_DAYS,
-  MIN_YEARLY_GAIN_USD,
-  MIN_YIELD_GAP_APY,
   resolveWallet,
   ROTATION_GAS,
   SWAP_SLIPPAGE_BPS,
@@ -77,6 +74,8 @@ const isManageable = (pos: VaultPosition) => !pos.leverage && (!pos.lp || !!pos.
 
 // dust isn't worth a row
 const MIN_POSITION_USD = 1;
+// the actions on holdings worth less are folded under their own toggle, closed at first
+const SMALL_ACTION_USD = 100;
 
 // a month being 365/12 days, a twelfth of the yearly yield
 const toMonthly = (yearly: number) => yearly / 12;
@@ -99,9 +98,13 @@ const getSymbol = (stable: StakingData) => stable.zapSymbol || stable.symbol;
 const formatWholeUsd = (value: number) => value >= 1_000_000 ? formatUsd(value) : `$${commify(value, 0)}`;
 // cents only matter for small costs
 const formatCost = (value: number) => value >= 1_000 ? formatUsd(value, 1) : `$${value.toFixed(value < 10 ? 2 : 1)}`;
+// a small holding's gain is in cents
+const formatGain = (value: number) => value < 10 ? `$${value.toFixed(2)}` : formatWholeUsd(value);
 
 function formatBreakEven(days: number) {
   if (days < 1) return 'Breaks even in under a day';
+  // dust zapped at a high gas price
+  if (days > 365) return 'Breaks even in over a year';
   const wholeDays = Math.ceil(days);
   return `Breaks even in ${wholeDays} day${wholeDays > 1 ? 's' : ''}`;
 }
@@ -220,22 +223,27 @@ const STAT_TONES = {
 };
 
 // one figure of the wallet's summary, or the mark of an idle holding
-function StatChip({ icon: Icon, tone = 'neutral', tooltip, children }: {
+function StatChip({ icon: Icon, tone = 'neutral', tooltip, className = '', children }: {
   icon: LucideIcon;
   tone?: keyof typeof STAT_TONES;
   tooltip?: ReactNode;
+  // its placement in the parent's layout
+  className?: string;
   children: ReactNode;
 }) {
   const chip = (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${STAT_TONES[tone]}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-normal ${STAT_TONES[tone]} ${tooltip ? '' : className}`}
+    >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       <span>{children}</span>
     </span>
   );
-  return tooltip ? <Tooltip content={tooltip}>{chip}</Tooltip> : chip;
+  return tooltip ? <Tooltip className={className} content={tooltip}>{chip}</Tooltip> : chip;
 }
 
-// a holding worth moving to the best stable of the list, with what the move costs and when it pays back
+// a holding worth moving to the best stable of the list, with what the move costs and when it pays back:
+// an idle one is zapped into it, a position rotated to it
 function RotationRow({ pos, rotation, canMove, isConnected, onRotate }: {
   pos: VaultPosition;
   rotation: Rotation;
@@ -270,10 +278,10 @@ function RotationRow({ pos, rotation, canMove, isConnected, onRotate }: {
           </Tooltip>
         </div>
         <div className="text-muted-foreground">
-          Extra profit: <span className="font-semibold text-success">+{formatWholeUsd(rotation.yearlyGain)}/yr</span>
+          Extra profit: <span className="font-semibold text-success">+{formatGain(rotation.yearlyGain)}/yr</span>
           {' · '}
           <Tooltip content={getCostBreakdown(rotation.cost).map(line => <span key={line} className="block">{line}</span>)}>
-            <span>Est. switching cost: {formatCost(rotation.cost.total)}</span>
+            <span>{pos.idle ? 'Est. zap cost' : 'Est. switching cost'}: {formatCost(rotation.cost.total)}</span>
           </Tooltip>
           {' · '}
           <span className="font-semibold text-foreground">{formatBreakEven(rotation.breakEvenDays)}</span>
@@ -285,7 +293,7 @@ function RotationRow({ pos, rotation, canMove, isConnected, onRotate }: {
         title={canMove ? undefined : 'Connect this wallet to move its funds'}
         className="w-full sm:w-auto shrink-0 cursor-pointer rounded-xl bg-[#0E76FD] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#0E76FD]/90 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        Rotate in 1-Click
+        {pos.idle ? 'Zap in 1-Click' : 'Rotate in 1-Click'}
       </button>
     </div>
   );
@@ -321,6 +329,11 @@ export function UserPositions({
   const [isLoading, setIsLoading] = useState(false);
   const [managing, setManaging] = useState<{ position: VaultPosition; destination?: string; amount?: string } | null>(null);
   const [infoPosition, setInfoPosition] = useState<VaultPosition | null>(null);
+  // the card of 1-click actions, open at first, and its small holdings, closed at first
+  const [actionsOpen, setActionsOpen] = useState(true);
+  const [smallActionsOpen, setSmallActionsOpen] = useState(false);
+  const actionsId = useId();
+  const smallActionsId = useId();
   // network gas price, for what a rotation costs
   const [gasPrice, setGasPrice] = useState<bigint>();
   // the positions of a wallet arriving once another one was asked for are dropped
@@ -457,20 +470,18 @@ export function UserPositions({
     ? Number(formatUnits(gasPrice * BigInt(ROTATION_GAS), 18)) * ethPrice
     : undefined;
 
-  // holdings worth moving to the best stable of the list, the ones already in it,
-  // and how many of those compared are within a small gap of it, LPs and loops being left as they are
-  const { rotations, bestHeld, comparedCount, nearBestCount } = useMemo(() => {
+  // holdings to move to the best stable of the list, every idle one included, the ones already in it,
+  // and how many were compared to it, LPs and loops being left as they are
+  const { rotations, bestHeld, comparedCount } = useMemo(() => {
     const rotations = new Map<string, Rotation>();
     const bestHeld = new Set<string>();
     let comparedCount = 0;
-    let nearBestCount = 0;
     for (const pos of shownPositions) {
       if (pos.lp || pos.leverage) continue;
       const holding = toHolding(pos);
       const gap = getBestStable(data, holding);
       if (!gap) continue;
       comparedCount++;
-      if (gap.gapApy < MIN_YIELD_GAP_APY) nearBestCount++;
       if (gap.gapApy <= 0) {
         if (!pos.idle) bestHeld.add(pos.tokenAddress);
         continue;
@@ -478,10 +489,20 @@ export function UserPositions({
       const rotation = getRotation(gap, holding, rotationGasUsd);
       if (rotation) rotations.set(pos.tokenAddress, rotation);
     }
-    return { rotations, bestHeld, comparedCount, nearBestCount };
+    return { rotations, bestHeld, comparedCount };
   }, [shownPositions, data, rotationGasUsd]);
   const rotatable = shownPositions.filter(pos => rotations.has(pos.tokenAddress));
   const otherPositions = shownPositions.filter(pos => !rotations.has(pos.tokenAddress));
+  const largeActions = rotatable.filter(pos => pos.usdValue >= SMALL_ACTION_USD);
+  const smallActions = rotatable.filter(pos => pos.usdValue < SMALL_ACTION_USD);
+  const smallActionsGain = smallActions.reduce((prev, pos) => prev + rotations.get(pos.tokenAddress)!.yearlyGain, 0);
+  // an idle holding is zapped into the best stable, a position rotated to it
+  const zapCount = rotatable.filter(pos => pos.idle).length;
+  const rotationCount = rotatable.length - zapCount;
+  const actionsLabel = [
+    zapCount ? `${zapCount} zap${zapCount > 1 ? 's' : ''}` : '',
+    rotationCount ? `${rotationCount} rotation${rotationCount > 1 ? 's' : ''}` : '',
+  ].filter(Boolean).join(' & ');
 
   const totalYearlyUsd = shownPositions.reduce((prev, curr) => prev+curr.estimatedYearlyYield, 0);
   const totalIdleUsd = shownPositions.reduce((prev, curr) => prev + (curr.idle ? curr.usdValue : 0), 0);
@@ -541,7 +562,7 @@ export function UserPositions({
       setManaging({ position: pos });
       return;
     }
-    gaEvent({ action: 'rotation_click', params: { category: 'positions', label: `${getSymbol(pos.stakingData)}-${getSymbol(rotation.best)}`, value: 0 } });
+    gaEvent({ action: pos.idle ? 'zap_click' : 'rotation_click', params: { category: 'positions', label: `${getSymbol(pos.stakingData)}-${getSymbol(rotation.best)}`, value: 0 } });
     // one click moves the whole holding to the best stable, the amount can still be changed
     setManaging({
       position: pos,
@@ -584,21 +605,25 @@ export function UserPositions({
         </StatChip>
       )}
       {rotatable.length > 0 ? (
-        <StatChip icon={Zap} tone="gain" tooltip="Extra yield a year from the rotations below, before their one-off costs">
-          <b className="font-semibold">+{formatUsd(totalGapUsd)}/yr</b>
-          {' '}with {rotatable.length} rotation{rotatable.length > 1 ? 's' : ''}
+        <StatChip icon={Zap} tone="gain" tooltip="Extra yield a year from the 1-click actions below, before their one-off costs">
+          <b className="font-semibold">+{formatUsd(totalGapUsd)}/yr</b> with {actionsLabel}
         </StatChip>
-      ) : comparedCount > 0 && (nearBestCount === comparedCount ? (
+      ) : comparedCount > 0 && (
+        // a holding further from the best than the APYs' day-to-day moves would have an action
         <StatChip icon={BadgeCheck} tone="gain">At or near the best rates</StatChip>
-      ) : (
-        <StatChip
-          icon={Scale}
-          tooltip={`Each move would earn under $${MIN_YEARLY_GAIN_USD} more a year or take over ${MAX_BREAK_EVEN_DAYS} days to pay back its fee, gas and slippage`}
-        >
-          No rotation worth its cost
-        </StatChip>
-      ))}
+      )}
     </div>
+  );
+
+  const renderRotationRow = (pos: VaultPosition) => (
+    <RotationRow
+      key={pos.tokenAddress}
+      pos={pos}
+      rotation={rotations.get(pos.tokenAddress)!}
+      canMove={isOwnWallet}
+      isConnected={isConnected}
+      onRotate={() => handleManage(pos, rotations.get(pos.tokenAddress))}
+    />
   );
 
   return (
@@ -656,22 +681,54 @@ export function UserPositions({
             {rotatable.length > 0 && (
               // nothing clipped, a tooltip of the first row opens above the card's header
               <div className="mb-1 bg-container border border-white/[0.05] rounded-xl">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 px-4 py-3 border-b border-white/[0.05]">
-                  <h3 className="font-semibold text-foreground">Actionable 1-Click Rotations</h3>
-                  <span className="text-xs text-muted-foreground">
-                    Includes the {smartShortNumber(FEE_BPS / 100, 2)}% Enso fee, gas and slippage
-                  </span>
-                </div>
-                {rotatable.map(pos => (
-                  <RotationRow
-                    key={pos.tokenAddress}
-                    pos={pos}
-                    rotation={rotations.get(pos.tokenAddress)!}
-                    canMove={isOwnWallet}
-                    isConnected={isConnected}
-                    onRotate={() => handleManage(pos, rotations.get(pos.tokenAddress))}
+                {/* the whole header opens and closes the card, the title's button stretching over it */}
+                <div className="group relative flex items-center gap-3 px-4 py-3">
+                  <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                    <h3 className="font-semibold text-foreground">
+                      <button
+                        type="button"
+                        onClick={() => setActionsOpen(open => !open)}
+                        aria-expanded={actionsOpen}
+                        aria-controls={actionsId}
+                        className="cursor-pointer text-left after:absolute after:inset-0"
+                      >
+                        Actionable 1-Click {zapCount && rotationCount ? 'Zaps & Rotations' : zapCount ? 'Zaps' : 'Rotations'}
+                      </button>
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      Includes the {smartShortNumber(FEE_BPS / 100, 2)}% Enso fee, gas and slippage
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-muted-foreground transition group-hover:text-foreground ${actionsOpen ? 'rotate-180' : ''}`}
                   />
-                ))}
+                </div>
+                <div id={actionsId} hidden={!actionsOpen} className="border-t border-white/[0.05]">
+                  {largeActions.map(renderRotationRow)}
+                  {smallActions.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSmallActionsOpen(open => !open)}
+                        aria-expanded={smallActionsOpen}
+                        aria-controls={smallActionsId}
+                        className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-sm text-muted-foreground"
+                      >
+                        <span className="inline-flex flex-wrap items-center gap-x-2">
+                          <ChevronDown
+                            className={`w-4 h-4 shrink-0 transition group-hover:text-foreground ${smallActionsOpen ? 'rotate-180' : ''}`}
+                          />
+                          <span className="font-medium text-foreground">Small positions</span>
+                          <span>· {smallActions.length} under ${SMALL_ACTION_USD}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold text-success">+{formatGain(smallActionsGain)}/yr</span>
+                      </button>
+                      <div id={smallActionsId} hidden={!smallActionsOpen} className="border-t border-white/[0.05]">
+                        {smallActions.map(renderRotationRow)}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             )}
             {otherPositions.map(pos => {
@@ -698,16 +755,23 @@ export function UserPositions({
                       {/* on narrow screens the project goes under long LP names instead of being cut */}
                       <div className="flex flex-wrap items-baseline gap-x-1 font-semibold text-foreground text-sm">
                         <span className="truncate">{pos.stakingData.zapSymbol || pos.stakingData.symbol}</span>
-                        <span className="text-muted-foreground font-normal text-xs">
-                          ({pos.stakingData.project})
-                        </span>
+                        {pos.idle ? (
+                          <StatChip icon={CirclePause} tone="idle" className="self-center ml-1">Idle</StatChip>
+                        ) : (
+                          <span className="text-muted-foreground font-normal text-xs">
+                            ({pos.stakingData.project})
+                          </span>
+                        )}
                         {bestHeld.has(pos.tokenAddress) && (
                           <Tooltip
                             className="self-center"
                             content="No stable on the list pays more for this amount, counting how much it would lower the APY of a smaller vault"
                           >
-                            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-                              <Check className="w-3 h-3" /> Best Stable Yield right now
+                            {/* a phone's narrow column takes the short wording on one line */}
+                            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success whitespace-nowrap">
+                              <Check className="w-3 h-3" />
+                              <span className="sm:hidden">Best yield</span>
+                              <span className="hidden sm:inline">Best Stable Yield right now</span>
                             </span>
                           </Tooltip>
                         )}

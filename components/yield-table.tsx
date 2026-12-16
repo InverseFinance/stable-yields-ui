@@ -11,7 +11,24 @@ import { UserPositions } from "./UserPositions";
 import { LpsTable } from "./LpsTable";
 import { LeverageTable } from "./LeverageTable";
 import { FixedYieldTable } from "./FixedYieldTable";
-import { hasRoomToBorrow } from "@/lib/leverage";
+import { YieldFilterBar } from "./YieldFilterBar";
+import { YieldSearch } from "./YieldSearch";
+import { PtScopeToggle, type PtScope } from "./PtScopeToggle";
+import {
+    DEFAULT_YIELD_FILTERS,
+    hasPtLiquidity,
+    hasRoomToBorrow,
+    passesStableFilters,
+    type YieldFilters,
+} from "@/lib/yield-filters";
+import {
+    getLeverageSearchTexts,
+    getLpSearchTexts,
+    getPtSearchTexts,
+    getStableSearchTexts,
+    matchesSearch,
+    toSearchTerms,
+} from "@/lib/yield-search";
 
 const COLUMNS = [
     {
@@ -71,6 +88,22 @@ export type TabKey = typeof TABS[number]['key'];
 
 const pathOfTab = (tab: TabKey) => TABS.find(t => t.key === tab)!.path;
 
+// the filters each tab shows
+const TAB_FILTERS: Record<TabKey, (keyof YieldFilters)[]> = {
+    'stables': ['noRehypothecation', 'instantExitOnly', 'beatTbills'],
+    'fixed-yield': ['minPtLiquidity'],
+    'stable-pairs': [],
+    'leverage': ['minLeverageLiquidity'],
+};
+
+// what a tab's rows are called in its empty states
+const TAB_NOUNS: Record<TabKey, string> = {
+    'stables': 'stables',
+    'fixed-yield': 'fixed yields',
+    'stable-pairs': 'stable pairs',
+    'leverage': 'leverage opportunities',
+};
+
 // the pages a tab owns, the other ones showing the same tables keep their own url
 const isTabPath = (pathname: string) => TABS.some(tab => tab.path === (pathname.replace(/(.)\/$/, '$1') || '/'));
 
@@ -111,9 +144,63 @@ export const YieldTable = ({
     initialTab?: TabKey;
 }) => {
     const [positionsRefreshKey, setPositionsRefreshKey] = useState(0);
-    // only the markets with room left to borrow are an opportunity, the positions still cover the full ones
-    const openableLeverage = useMemo(() => leverage.filter(hasRoomToBorrow), [leverage]);
     const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
+    const [filters, setFilters] = useState<YieldFilters>(DEFAULT_YIELD_FILTERS);
+    const [ptScope, setPtScope] = useState<PtScope>('stables');
+    const scopedFixedYields = useMemo(
+        () => ptScope === 'all' ? fixedYields : fixedYields.filter(pt => pt.curated),
+        [fixedYields, ptScope],
+    );
+
+    const [query, setQuery] = useState('');
+    const searchTerms = useMemo(() => toSearchTerms(query), [query]);
+
+    // the opportunities of each tab the search finds
+    const found = useMemo(() => ({
+        'stables': data.filter(stable => matchesSearch(getStableSearchTexts(stable), searchTerms)),
+        'fixed-yield': scopedFixedYields.filter(pt => matchesSearch(getPtSearchTexts(pt), searchTerms)),
+        'stable-pairs': lps.filter(lp => matchesSearch(getLpSearchTexts(lp), searchTerms)),
+        'leverage': leverage.filter(market => matchesSearch(getLeverageSearchTexts(market), searchTerms)),
+    } satisfies Record<TabKey, unknown[]>), [data, scopedFixedYields, lps, leverage, searchTerms]);
+
+    // the ones the tab's filters let through, the positions still cover the hidden ones
+    const shown = useMemo(() => ({
+        'stables': found['stables'].filter(stable => passesStableFilters(stable, filters, usTreasuryYield)),
+        'fixed-yield': filters.minPtLiquidity ? found['fixed-yield'].filter(hasPtLiquidity) : found['fixed-yield'],
+        'stable-pairs': found['stable-pairs'],
+        'leverage': filters.minLeverageLiquidity ? found['leverage'].filter(hasRoomToBorrow) : found['leverage'],
+    } satisfies Record<TabKey, unknown[]>), [found, filters, usTreasuryYield]);
+
+    // why a tab that has opportunities shows none: the search finds none of them, or the filters hide all it finds
+    const getEmptyText = (tab: TabKey) => {
+        const noun = TAB_NOUNS[tab];
+        if (found[tab].length > 0) return `No ${noun} match the filter${TAB_FILTERS[tab].length > 1 ? 's' : ''}`;
+        const searched = `“${query.trim()}”`;
+        // the search may find PTs the Stables list doesn't have
+        if (tab === 'fixed-yield' && ptScope === 'stables' && fixedYields.some(pt => matchesSearch(getPtSearchTexts(pt), searchTerms))) {
+            return `No fixed yields on the Stables list match ${searched}, some of All stable Pendle markets do`;
+        }
+        return `No ${noun} match ${searched}`;
+    };
+
+    const handleFilterToggle = (key: keyof YieldFilters) => {
+        const isOn = !filters[key];
+        gaEvent({ action: 'yields_filter_toggle', params: { category: 'yields', label: `${key}_${isOn ? 'on' : 'off'}`, value: 0 } });
+        setFilters(prev => ({ ...prev, [key]: isOn }));
+    };
+
+    const handleSearchChange = (value: string) => {
+        // counts the searches, not what is searched, which could be anything pasted
+        if (!query.trim() && value.trim()) {
+            gaEvent({ action: 'yields_search', params: { category: 'yields', label: activeTab, value: 0 } });
+        }
+        setQuery(value);
+    };
+
+    const handlePtScopeChange = (scope: PtScope) => {
+        gaEvent({ action: 'fixed_yield_scope_switch', params: { category: 'fixed_yield', label: scope, value: 0 } });
+        setPtScope(scope);
+    };
 
     const handleTabChange = (tab: TabKey) => {
         gaEvent({ action: 'yields_tab_switch', params: { category: 'yields', label: tab, value: 0 } });
@@ -150,35 +237,60 @@ export const YieldTable = ({
                             );
                         })}
                     </div>
+                    {/* the search is common to the tabs, the filters and the PT scope are the active tab's */}
+                    <YieldFilterBar
+                        keys={TAB_FILTERS[activeTab]}
+                        filters={filters}
+                        onToggle={handleFilterToggle}
+                        usTreasuryYield={usTreasuryYield}
+                        hiddenCount={found[activeTab].length - shown[activeTab].length}
+                    >
+                        <YieldSearch value={query} onChange={handleSearchChange} />
+                        {activeTab === 'fixed-yield' && fixedYields.length > 0 && (
+                            <PtScopeToggle scope={ptScope} onChange={handlePtScopeChange} />
+                        )}
+                    </YieldFilterBar>
                     {/* panels stay mounted to keep their state when switching tabs */}
                     <div id="yields-panel-stables" role="tabpanel" aria-labelledby="yields-tab-stables" hidden={activeTab !== 'stables'}>
                         <div className="flex flex-col gap-8">
-                            <FuturisticTable
-                                tokenPrices={tokenPrices}
-                                usTreasuryYield={usTreasuryYield}
-                                scrollableBody={false}
-                                data={data?.map(d => ({ ...d, tokens: (d.tokens ? d.tokens : [d]), type: d.isVault ? 'Tokenized Vault' : 'Lending' }))}
-                                columns={COLUMNS}
-                                timestamp={timestamp}
-                                onDepositSuccess={() => setPositionsRefreshKey(k => k + 1)}
-                            />
+                            {data.length > 0 && shown['stables'].length === 0 ? (
+                                <TabEmptyState text={getEmptyText('stables')} />
+                            ) : (
+                                <FuturisticTable
+                                    tokenPrices={tokenPrices}
+                                    usTreasuryYield={usTreasuryYield}
+                                    scrollableBody={false}
+                                    data={shown['stables'].map(d => ({ ...d, tokens: (d.tokens ? d.tokens : [d]), type: d.isVault ? 'Tokenized Vault' : 'Lending' }))}
+                                    columns={COLUMNS}
+                                    timestamp={timestamp}
+                                    onDepositSuccess={() => setPositionsRefreshKey(k => k + 1)}
+                                />
+                            )}
                             <FuturisticChart data={chartData} />
                         </div>
                     </div>
                     <div id="yields-panel-fixed-yield" role="tabpanel" aria-labelledby="yields-tab-fixed-yield" hidden={activeTab !== 'fixed-yield'}>
-                        {fixedYields.length > 0
-                            ? <FixedYieldTable pts={fixedYields} now={renderedAt} />
-                            : <TabEmptyState text="No fixed yields available right now" />}
+                        {fixedYields.length === 0
+                            ? <TabEmptyState text="No fixed yields available right now" />
+                            : scopedFixedYields.length === 0
+                                ? <TabEmptyState text="No fixed yields on the Stables list right now" />
+                                : shown['fixed-yield'].length === 0
+                                    ? <TabEmptyState text={getEmptyText('fixed-yield')} />
+                                    : <FixedYieldTable pts={shown['fixed-yield']} now={renderedAt} scope={ptScope} />}
                     </div>
                     <div id="yields-panel-stable-pairs" role="tabpanel" aria-labelledby="yields-tab-stable-pairs" hidden={activeTab !== 'stable-pairs'}>
-                        {lps.length > 0
-                            ? <LpsTable lps={lps} tokenPrices={tokenPrices} onDepositSuccess={() => setPositionsRefreshKey(k => k + 1)} />
-                            : <TabEmptyState text="No stable pairs available right now" />}
+                        {lps.length === 0
+                            ? <TabEmptyState text="No stable pairs available right now" />
+                            : shown['stable-pairs'].length === 0
+                                ? <TabEmptyState text={getEmptyText('stable-pairs')} />
+                                : <LpsTable lps={shown['stable-pairs']} tokenPrices={tokenPrices} onDepositSuccess={() => setPositionsRefreshKey(k => k + 1)} />}
                     </div>
                     <div id="yields-panel-leverage" role="tabpanel" aria-labelledby="yields-tab-leverage" hidden={activeTab !== 'leverage'}>
-                        {openableLeverage.length > 0
-                            ? <LeverageTable markets={openableLeverage} />
-                            : <TabEmptyState text="No leverage opportunities available right now" />}
+                        {leverage.length === 0
+                            ? <TabEmptyState text="No leverage opportunities available right now" />
+                            : shown['leverage'].length === 0
+                                ? <TabEmptyState text={getEmptyText('leverage')} />
+                                : <LeverageTable markets={shown['leverage']} />}
                     </div>
                 </div>
             </div>

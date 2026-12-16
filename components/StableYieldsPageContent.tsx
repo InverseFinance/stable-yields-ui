@@ -10,8 +10,9 @@ import { fetchLlamalendMarkets } from "@/lib/llamalend";
 import { fetchMorphoMarkets } from "@/lib/morpho";
 import { fetchFirmMarkets } from "@/lib/firm";
 import { getStableRates } from "@/lib/stable-rates";
-import { fetchPendlePts, isBuyablePt, toCollateralToken } from "@/lib/pendle";
+import { fetchPendlePts, isCollateralPt, toCollateralToken } from "@/lib/pendle";
 import { getProjectLabel } from "@/lib/utils";
+import { isListedPt } from "@/lib/yield-filters";
 
 export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:text-8xl lg:text-8xl', tab = 'stables' }: { title: string, titleSize?: string, tab?: TabKey }) {
   const renderedAt = Date.now();
@@ -28,9 +29,9 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
 
   // copies, the cached rates are shared with other renders
   const rates: (StakingData & { tvlGrowth90?: number })[] = stables.rates.map(r => ({ ...r }));
-  // Pendle PTs on the stables, listed in their own tab and taken as collateral by the leverage markets
+  // Pendle PTs on stablecoins, listed in their own tab, the ones on the stables taken as collateral by the leverage markets
   const ptsPromise = fetchPendlePts(rates);
-  const ptCollateralsPromise = ptsPromise.then(pts => pts.map(toCollateralToken));
+  const ptCollateralsPromise = ptsPromise.then(pts => pts.filter(isCollateralPt).map(toCollateralToken));
   const [chartResults, curveLps, convexLps, stakeDaoLps, yearnLps, llamalendMarkets, morphoMarkets, firmMarkets, usTreasuryYield, pts] = await Promise.all([
     Promise.allSettled(rates.map(async (r: StakingData) => {
       if (!r.pool) return [];
@@ -90,7 +91,7 @@ export async function StableYieldsPageContent({ title, titleSize = 'text-5xl sm:
           chartData={chartData}
           lps={[...curveLps, ...convexLps, ...stakeDaoLps, ...yearnLps]}
           leverage={[...llamalendMarkets, ...morphoMarkets, ...firmMarkets]}
-          fixedYields={pts.filter(isBuyablePt)}
+          fixedYields={pts.filter(isListedPt)}
           data={rates.map((r: StakingData, index: number) => ({
             ...r,
             project: r.project.replace('FiRM', 'Inverse').replace(/fx-protocol/, '(fx) Protocol'),

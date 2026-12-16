@@ -9,16 +9,27 @@ import { formatDate, smartShortNumber } from '@/lib/utils';
 import { getProjectImageSrc } from './ScreenshotView';
 import { InfoCard } from './InfoCard';
 import { EARNED_TONE, Pill, TokenCell } from './LeverageTable';
+import { type PtScope } from './PtScopeToggle';
 
 const CELL_CLASS = 'min-w-[80px] p-2 text-primary-foreground text-sm sm:text-base font-bold whitespace-nowrap';
 const ONE_DAY_MS = 86_400_000;
 
 const formatPercent = (value: number | undefined) => value ? `${value.toFixed(2)}%` : '-';
 
-// what a PT redeems for at maturity, e.g. 1 USDe worth of sUSDe
-const getRedemption = (pt: FixedYieldData) => pt.accountingSymbol === pt.underlyingSymbol
-  ? `1 ${pt.underlyingSymbol}`
-  : `1 ${pt.accountingSymbol} worth of ${pt.underlyingSymbol}`;
+const formatDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
+
+// what a PT redeems for at maturity, e.g. 1 USDe worth of sUSDe, unknown when Pendle doesn't name its accounting asset
+function getRedemption(pt: FixedYieldData) {
+  if (!pt.accountingSymbol) return undefined;
+  return pt.accountingSymbol === pt.underlyingSymbol
+    ? `1 ${pt.underlyingSymbol}`
+    : `1 ${pt.accountingSymbol} worth of ${pt.underlyingSymbol}`;
+}
+
+const FOOTNOTES: Record<PtScope, string> = {
+  stables: "Pendle PTs on the stablecoins of the Stables list and on the ones they're built on, e.g. USDe for sUSDe: bought at a discount, a PT is worth its stablecoin at maturity, which makes its fixed yield.",
+  all: "Pendle PTs of every stablecoin market Pendle lists on Ethereum: bought at a discount, a PT is worth its stablecoin at maturity, which makes its fixed yield. Off the Stables list, a stablecoin isn't reviewed.",
+};
 
 interface Column {
   key: string;
@@ -60,18 +71,6 @@ const COLUMNS: Column[] = [
     render: pt => <span className="text-success">{formatPercent(pt.fixedApy)}</span>,
   },
   {
-    key: 'variableApy',
-    label: 'Variable APY',
-    title: '30-day average APY of the stablecoin the PT is on, as in the Stables tab',
-    value: pt => pt.variableApy ?? -1,
-    render: pt => (
-      <div className="flex flex-col items-start gap-1">
-        <span>{formatPercent(pt.variableApy)}</span>
-        <Pill>{pt.underlyingSymbol}</Pill>
-      </div>
-    ),
-  },
-  {
     key: 'maturity',
     label: 'Maturity',
     title: 'Date the PT is worth its stablecoin, the fixed APY runs until then',
@@ -79,7 +78,7 @@ const COLUMNS: Column[] = [
     render: (pt, daysLeft) => (
       <div className="flex flex-col items-start gap-1">
         <span>{formatDate(pt.maturity)}</span>
-        <Pill tone={EARNED_TONE}>{daysLeft} days</Pill>
+        <Pill tone={EARNED_TONE}>{formatDays(daysLeft)}</Pill>
       </div>
     ),
   },
@@ -92,10 +91,12 @@ const COLUMNS: Column[] = [
   },
 ];
 
-export function FixedYieldTable({ pts, now }: {
+export function FixedYieldTable({ pts, now, scope }: {
   pts: FixedYieldData[];
   // time of the page render, the days left are counted from it so the browser renders the same
   now: number;
+  // the markets the PTs come from
+  scope: PtScope;
 }) {
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'fixedApy', direction: 'desc' });
   const [selectedPt, setSelectedPt] = useState<FixedYieldData>();
@@ -143,7 +144,7 @@ export function FixedYieldTable({ pts, now }: {
         transition={{ duration: 0.5 }}
       >
         <div className="overflow-x-auto lg:overflow-x-visible">
-          <table className="w-full text-left text-foreground min-w-[760px]">
+          <table className="w-full text-left text-foreground min-w-[680px]">
             <thead>
               <tr className="text-muted-foreground">
                 {COLUMNS.map(column => (
@@ -187,10 +188,7 @@ export function FixedYieldTable({ pts, now }: {
             </tbody>
           </table>
         </div>
-        <p className="text-muted-foreground text-xs sm:text-sm mt-2">
-          Pendle PTs on the stablecoins of the Stables list: bought at a discount, a PT is worth its stablecoin at
-          maturity, which makes its fixed yield. Listed with a week at least before maturity and $100k in their market.
-        </p>
+        <p className="text-muted-foreground text-xs sm:text-sm mt-2">{FOOTNOTES[scope]}</p>
       </motion.div>
 
       {selectedPt && (
@@ -208,14 +206,14 @@ export function FixedYieldTable({ pts, now }: {
               imageAlt="Pendle"
               stats={[
                 { label: 'Fixed APY', value: formatPercent(selectedPt.fixedApy) },
-                { label: 'Maturity', value: `${formatDate(selectedPt.maturity)}, in ${getDaysLeft(selectedPt)} days` },
+                { label: 'Maturity', value: `${formatDate(selectedPt.maturity)}, in ${formatDays(getDaysLeft(selectedPt))}` },
                 ...(selectedPt.variableApy === undefined
                   ? []
                   : [{ label: `${selectedPt.underlyingSymbol} 30d APY`, value: formatPercent(selectedPt.variableApy) }]),
                 { label: 'PT price', value: `$${selectedPt.price.toFixed(4)}` },
                 { label: 'Liquidity', value: smartShortNumber(selectedPt.liquidity, 1, true, true) },
               ]}
-              message={`${selectedPt.name} redeems for ${getRedemption(selectedPt)} on ${formatDate(selectedPt.maturity)}, holding it until then earns the fixed APY. It can be sold on Pendle before that, at the market price.`}
+              message={`${selectedPt.name} ${getRedemption(selectedPt) ? `redeems for ${getRedemption(selectedPt)}` : 'matures'} on ${formatDate(selectedPt.maturity)}, holding it until then earns the fixed APY. It can be sold on Pendle before that, at the market price.`}
             />
 
             <div className="flex gap-4 justify-end pt-3">
